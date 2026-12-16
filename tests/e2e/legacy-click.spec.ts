@@ -96,8 +96,8 @@ test('selected save traverses two exact request spans into JSF, bean, service, D
     });
 
     await page.locator('#orderForm\\:note').fill('fixture-private-order-value');
-    const observedRequests:{parent?:string}[]=[];
-    page.on('request',(request)=>{if(request.url().includes('/legacy-fixture/orders.xhtml'))observedRequests.push({parent:request.headers()['traceparent']});});
+    const observedRequests:{parent?:string;poll:boolean}[]=[];
+    page.on('request',(request)=>{if(request.url().includes('/legacy-fixture/orders.xhtml'))observedRequests.push({parent:request.headers()['traceparent'],poll:new URL(request.url()).searchParams.has('fixturePoll')});});
     const captureStartedAt = Date.now();
     await startFixtureCapture(worker,page,state.projectId);
     await expect.poll(activeTrace,{timeout:15_000,message:'FIXTURE_SETUP: second native capture did not start'}).toMatch(/^[0-9a-f]{32}$/);
@@ -138,6 +138,11 @@ test('selected save traverses two exact request spans into JSF, bean, service, D
         losses:events.filter((event)=>event.kind==='agent.loss').map((event)=>event.metadata?.['agent.dropped_count']),
       };
     },{timeout:30_000}).toMatchObject({insert:true,update:true});
+    // Require a real background poll while the selected capture is still active.
+    observedRequests.length = 0;
+    await expect.poll(() => observedRequests.filter((request)=>request.poll).length,
+      {timeout:5_000,message:'fixture must issue a background poll during the active capture'}).toBeGreaterThan(0);
+    expect(observedRequests.filter((request)=>request.poll).every((request)=>!request.parent),'unrelated poll must stay unlinked').toBe(true);
     const investigationPage = context.waitForEvent('page',{timeout:15_000});
     await stopFixtureCapture(worker,page,{openInvestigation:true});
     await expect.poll(activeTrace,{timeout:15_000,message:'second capture did not stop'}).toBeUndefined();
@@ -155,7 +160,6 @@ test('selected save traverses two exact request spans into JSF, bean, service, D
     for(const span of spans) {expect(span).toMatch(/^[0-9a-f]{16}$/);expect(servers.filter((event)=>event.metadata?.['http.request_span']===span)).toHaveLength(1);}
     const edges=result.relations.items.filter((relation)=>relation.kind==='http.request');
     expect(edges.length).toBeGreaterThanOrEqual(2);
-    expect(observedRequests.some((request)=>!request.parent),'unrelated poll must stay unlinked').toBe(true);
     const chain=(expected:{className:string;method:string}[])=>{
       const byId=new Map(events.map((event)=>[event.eventId,event]));
       const leaf=expected[expected.length-1]!;
