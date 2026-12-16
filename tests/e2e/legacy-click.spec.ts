@@ -139,9 +139,9 @@ test('selected save traverses two exact request spans into JSF, bean, service, D
       };
     },{timeout:30_000}).toMatchObject({insert:true,update:true});
     // Require a real background poll while the selected capture is still active.
-    observedRequests.length = 0;
+    const pollCountBeforeWait = observedRequests.filter((request)=>request.poll).length;
     await expect.poll(() => observedRequests.filter((request)=>request.poll).length,
-      {timeout:5_000,message:'fixture must issue a background poll during the active capture'}).toBeGreaterThan(0);
+      {timeout:5_000,message:'fixture must issue a background poll during the active capture'}).toBeGreaterThan(pollCountBeforeWait);
     expect(observedRequests.filter((request)=>request.poll).every((request)=>!request.parent),'unrelated poll must stay unlinked').toBe(true);
     const investigationPage = context.waitForEvent('page',{timeout:15_000});
     await stopFixtureCapture(worker,page,{openInvestigation:true});
